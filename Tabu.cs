@@ -1,85 +1,97 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace SuperRPG__CSharp_
 {
     class Tabu
     {
         Populacao[] Vizinhos = new Populacao[Program.Constants.QuantVizinhos];
-        int maiorFitAnterior;
-        public string[] melhorSol = new string[2]; //{escolhas , fitness}
+        // Memoria de curto prazo: solucoes visitadas recentemente
+        readonly List<string> ListaTabu = new List<string>();
+
         public int countToBTMax = 0;
-        List<string> ListaTabu = new List<string>();
-        List<List<string>> listaVizinhos = new List<List<string>>();
-        public double BTMax = Utilities.chao((int)(4500 - 1000 * Math.Log10(Program.Constants.TamanhoPopulacao)), 0,500);
+        public double BTMax = Utilities.chao((int)(4500 - 1000 * Math.Log10(Program.Constants.TamanhoPopulacao)), 0, 500);
+
+        string atual;                 // solucao corrente (de onde a vizinhanca e gerada)
+        public string melhorSol;      // melhor solucao encontrada pelo Tabu
+        public int melhorFitness;
 
         public Tabu(string escolhas, int fitness)
         {
+            atual = escolhas;
+            melhorSol = escolhas;
+            melhorFitness = fitness;
             ListaTabu.Add(escolhas);
-            melhorSol[0] = escolhas;
-            melhorSol[1] = fitness.ToString();
-            maiorFitAnterior = fitness;
         }
 
         public void GerarVizinhanca(int increaseMut)
         {
-            string[] vizinho = new string[Program.Constants.QuantFloor * 3];
-            int andar, item;
-            int[] compra;
-            for (int j = 0; j < Program.Constants.QuantVizinhos; j++)
+            int mutacoes = increaseMut + 1;
+            for (int j = 0; j < Vizinhos.Length; j++)
             {
-                vizinho = ListaTabu.Last().Split(',');
-                for (int i = 0; i < increaseMut+1; i++)
+                string[] vizinho = atual.Split(',');
+                for (int i = 0; i < mutacoes; i++)
                 {
-                    andar = Utilities.rnd.Next(Program.Constants.QuantFloor);
-                    item = Utilities.rnd.Next(3);
-                    compra = new int[] { Utilities.rnd.Next(Program.Constants.QuantOptions), Utilities.rnd.Next(Utilities.teto(andar * 7, 100)), Utilities.rnd.Next(Utilities.teto(andar * 4, 100)) };
-                    vizinho[andar * 3 + item] = compra[item].ToString();
+                    int andar = Utilities.rnd.Next(Program.Constants.QuantFloor);
+                    int item = Utilities.rnd.Next(3);
+                    int valor = item == 0
+                        ? Utilities.rnd.Next(Program.Constants.QuantOptions)
+                        : Utilities.rnd.Next(Utilities.teto(andar * (item == 1 ? 7 : 4), 100));
+                    vizinho[andar * 3 + item] = valor.ToString();
                 }
                 Vizinhos[j] = new Populacao(String.Join(",", vizinho));
                 Vizinhos[j].definirEscolhas();
             }
         }
 
-        public void AvaliarVizinhanca(AG ag, Game floor) //Atualiza a lista também
+        public void AvaliarVizinhanca(AG ag)
         {
-            listaVizinhos = Utilities.ordenarListIndex(ag.avaliacao(ref Vizinhos, floor), 1);
+            List<List<string>> listaVizinhos = Utilities.ordenarListIndex(ag.avaliacao(ref Vizinhos), 1);
 
-            for (int i = 0; i < listaVizinhos[1].Count(); i++)
-                if (!ListaTabu.Contains(Vizinhos[int.Parse(listaVizinhos[1][i])].escolhas))
+            // Melhor vizinho nao-tabu (ou tabu com aspiracao: melhor que o melhor ja conhecido)
+            int idxMovido = -1;
+            for (int i = 0; i < listaVizinhos[1].Count; i++)
+            {
+                int idx = int.Parse(listaVizinhos[1][i]);
+                Populacao vizinho = Vizinhos[idx];
+                bool tabu = ListaTabu.Contains(vizinho.escolhas);
+                bool aspira = vizinho.fitnessSum > melhorFitness;
+                if (!tabu || aspira)
                 {
-                    ListaTabu.Add(Vizinhos[int.Parse(listaVizinhos[1][i])].escolhas);
-                    //Console.WriteLine(listaVizinhos[0][i]);
+                    idxMovido = idx;
                     break;
                 }
-
-            if (ListaTabu.Count > Program.Constants.QuantFilhos) ListaTabu.RemoveAt(0);
-            if (int.Parse(melhorSol[1]) < int.Parse(listaVizinhos[0][0]))
-            {
-                melhorSol[0] = Vizinhos[int.Parse(listaVizinhos[1][0])].escolhas;
-                melhorSol[1] = listaVizinhos[0][0];
-                Console.WriteLine(melhorSol[1] + " " + ((int)(countToBTMax * 0.01)+1));
-                countToBTMax = 0;
             }
+
+            if (idxMovido >= 0)
+            {
+                ListaTabu.Add(Vizinhos[idxMovido].escolhas);
+                if (ListaTabu.Count > Program.Constants.QuantFilhos)
+                    ListaTabu.RemoveAt(0);
+
+                atual = Vizinhos[idxMovido].escolhas;
+
+                if (Vizinhos[idxMovido].fitnessSum > melhorFitness)
+                {
+                    melhorSol = atual;
+                    melhorFitness = Vizinhos[idxMovido].fitnessSum;
+                    Console.WriteLine(melhorFitness);
+                    countToBTMax = 0;
+                }
+            }
+
             countToBTMax++;
         }
 
-        public Populacao[] PopulacaoFinal(AG ag, Game floor)
+        public Populacao[] PopulacaoFinal(AG ag)
         {
-            if (ListaTabu.Contains(melhorSol[0])) ListaTabu.RemoveAt(ListaTabu.IndexOf(melhorSol[0]));
+            // elite[0] = melhor solucao do Tabu, elite[1] = solucao corrente
             Populacao[] elite = new Populacao[2];
-            elite[0] = new Populacao(melhorSol[0].ToString());
-            for (int i = 1; i < 2; i++)
-            {
-                elite[i] = new Populacao(ListaTabu[Utilities.rnd.Next(ListaTabu.Count)]);
-            }
-            ag.avaliacao(ref elite, floor);
+            elite[0] = new Populacao(melhorSol);
+            elite[1] = new Populacao(atual);
 
-            if (int.Parse(melhorSol[1]) == maiorFitAnterior)
-                countToBTMax = 100000;
+            ag.avaliacao(ref elite);
 
             return elite;
         }

@@ -13,7 +13,6 @@ namespace SuperRPG__CSharp_
         public int maior = 0;
         public int quantMaisRepetido = 0;
         public int denovo = 0;
-        public int denovoTabu = 0;
         public Output()
         {
             Maximo = new List<string>();
@@ -21,16 +20,16 @@ namespace SuperRPG__CSharp_
         public void outputs(List<int> fitness)
         {
             denovo++;
-            if (maior < fitness.Max())
+            int maximoAtual = fitness.Max();
+            if (maior < maximoAtual)
             {
-                maior = fitness.Max();
+                maior = maximoAtual;
                 denovo=0;
             }
-            maior = fitness.Max();
-            maiorAtualQuant = fitness.Count(x => x == maior);
+            maiorAtualQuant = fitness.Count(x => x == maximoAtual);
             //quantMaisRepetido = fitnessOfAll.GroupBy(i => i).OrderByDescending(grp => grp.Count())
       //.Select(grp => grp.Count()).First();
-            Console.Write("\n" + fitness.Min() + " " + maior + " " + maiorAtualQuant + " " + fitness.Average()+" ");
+            Console.Write("\n" + fitness.Min() + " " + maximoAtual + " " + maiorAtualQuant + " " + fitness.Average()+" ");
             
         }
         public void checarAddNovoMax(string escolhas, int geracao)

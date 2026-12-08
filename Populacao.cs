@@ -11,9 +11,12 @@ namespace SuperRPG__CSharp_
         public int fitnessSum = 0;
         public List<int> fitness = new List<int>();
         public int vitorias = 0;
+        public int mortes = 0;
         public string escolhas;
         public string[] gene;
         public bool alcancado=false;
+        public bool alcancadoFacil=false;
+        public bool alcancadoDificil=false;
         public Populacao(string cromo = "")
         {
             gene = new string[Program.Constants.QuantFloor*3];

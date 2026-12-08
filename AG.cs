@@ -9,11 +9,16 @@ namespace SuperRPG__CSharp_
     class AG
     {
         List<int> paisInd;
-        public AG()
+        readonly Game cenarioMedio, cenarioFacil, cenarioDificil;
+
+        public AG(Game cenarioMedio, Game cenarioFacil, Game cenarioDificil)
         {
             paisInd = new List<int>();
+            this.cenarioMedio = cenarioMedio;
+            this.cenarioFacil = cenarioFacil;
+            this.cenarioDificil = cenarioDificil;
         }
-        public void popular(ref Populacao[] populacao, int popSize)
+        public void popular(ref Populacao[] populacao)
         {
             for (int i = 0; i < populacao.Length; i++)
             {
@@ -21,34 +26,99 @@ namespace SuperRPG__CSharp_
             }
         }
 
-        public List<int> avaliacao(ref Populacao[] populacao, Game floor)
+        // Semeia parte da populacao com politicas prontas. Com o gene de intencao, "comprar tudo o que der
+        // + pots/cristais no maximo" e uma ficha valida: o shop resolve o que cada andar consegue pagar.
+        // Isso coloca desde a geracao 0 planos de ataque/defesa maximos + HP alto, que a mutacao sozinha
+        // levaria muitas geracoes para montar.
+        public void semear(ref Populacao[] populacao)
         {
-            int[] compra;
-            List<int> fitness = new List<int>();
+            int escolhas = Program.Constants.QuantOptions;
+            string[] politicas = new string[escolhas * 3];
+            for (int escolha = 0; escolha < escolhas; escolha++)
+            {
+                politicas[escolha * 3] = Politica(escolha, 100, 100);
+                politicas[escolha * 3 + 1] = Politica(escolha, 100, 0);
+                politicas[escolha * 3 + 2] = Politica(escolha, 0, 100);
+            }
+
+            int quant = (int)(populacao.Length * Program.Constants.PercentualSemeadura);
+            for (int i = 0; i < quant; i++)
+            {
+                Populacao semente = new Populacao(politicas[i % politicas.Length]);
+                semente.definirEscolhas();
+                populacao[i] = semente;
+            }
+        }
+
+        static string Politica(int escolha, int pots, int cristais)
+        {
+            StringBuilder texto = new StringBuilder();
+            for (int f = 0; f < Program.Constants.QuantFloor; f++)
+            {
+                texto.Append(escolha).Append(',');
+                texto.Append(Math.Min(pots, Utilities.teto(f * 7, 100))).Append(',');
+                texto.Append(Math.Min(cristais, Utilities.teto(f * 4, 100))).Append(',');
+            }
+            return texto.ToString().TrimEnd(',');
+        }
+
+        // Nota de treino = media ponderada dos tres cenarios de monstros (medio, facil, dificil).
+        // O cenario medio e o que repara os genes; os outros rodam em copias.
+        public List<int> avaliacao(ref Populacao[] populacao)
+        {
+            List<int> fitness = new List<int>(populacao.Length);
             for (int i = 0; i < populacao.Length; i++)
             {
-                Atributos player = new Atributos();
+                Populacao cromo = populacao[i];
+                int notaMedio = Avaliar(cromo, cenarioMedio);
 
-                for (int f = 0; f < Program.Constants.QuantFloor; f++)
-                {
-                    compra = new int[3] { int.Parse(populacao[i].gene[f * 3]), int.Parse(populacao[i].gene[f * 3 + 1]), int.Parse(populacao[i].gene[f * 3 + 2]) };
-                    floor.Shop(f, ref compra, player);  //Execução da compra e do turno (batalhas)
-                    populacao[i].gene[f * 3] = compra[0].ToString();
-                    populacao[i].gene[f * 3 + 1] = compra[1].ToString();
-                    populacao[i].gene[f * 3 + 2] = compra[2].ToString();
-                }
-                populacao[i].fitness = player.fitness;
-                populacao[i].fitnessSum = player.fitness.Sum();
-                fitness.Add(populacao[i].fitnessSum);
-                populacao[i].definirEscolhas();
+                Populacao emFacil = new Populacao(cromo.escolhas);
+                int notaFacil = Avaliar(emFacil, cenarioFacil);
+
+                Populacao emDificil = new Populacao(cromo.escolhas);
+                int notaDificil = Avaliar(emDificil, cenarioDificil);
+
+                cromo.alcancadoFacil = emFacil.alcancado;
+                cromo.alcancadoDificil = emDificil.alcancado;
+                cromo.fitnessSum = (notaMedio * Program.Constants.PesoMedio
+                                  + notaFacil * Program.Constants.PesoFacil
+                                  + notaDificil * Program.Constants.PesoDificil) / 100;
+                fitness.Add(cromo.fitnessSum);
             }
             return fitness;
+        }
+
+        // Roda um cromossomo em um cenario: aplica as compras andar por andar, repara os genes com o que
+        // de fato aconteceu e devolve o fitness daquele cenario.
+        public static int Avaliar(Populacao cromo, Game cenario)
+        {
+            Atributos player = new Atributos();
+            cenario.ReiniciarAlcance();
+
+            for (int f = 0; f < Program.Constants.QuantFloor; f++)
+            {
+                int[] compra = new int[3] { int.Parse(cromo.gene[f * 3]), int.Parse(cromo.gene[f * 3 + 1]), int.Parse(cromo.gene[f * 3 + 2]) };
+                cenario.Shop(f, ref compra, player);  //Execucao da compra e do turno (batalhas)
+                // A escolha de equipamento NAO e reescrita: se a compra nao coube no ouro daquele andar, o gene
+                // guarda a intencao e a busca pode evoluir o gasto dos andares anteriores ate ela se pagar.
+                // Pots/cristais continuam limitados ao que da para comprar (sao quantidades).
+                cromo.gene[f * 3 + 1] = compra[1].ToString();
+                cromo.gene[f * 3 + 2] = compra[2].ToString();
+            }
+
+            cromo.alcancado = cenario.alcancou;
+            cromo.fitness = player.fitness;
+            cromo.mortes = player.morreu;
+            cromo.fitnessSum = player.fitness.Sum();
+            cromo.definirEscolhas();
+            return cromo.fitnessSum;
         }
 
         public void selecao(ref Populacao[] populacao, Output saida, List<int> fitness)
         {
             Populacao cromo1, cromo2;
 
+            paisInd.Clear();
             int winner, index1, index2;
             do
             {
@@ -68,6 +138,7 @@ namespace SuperRPG__CSharp_
         {
             int S, P;
             int chosenOne = 0;
+            paisInd.Clear();
             List<List<string>> classificacao = new List<List<string>>();
             classificacao = Utilities.ordenarListIndex(fitness);
             S = classificacao[1].Sum(x => int.Parse(x) + 1);
@@ -122,14 +193,36 @@ namespace SuperRPG__CSharp_
             for (int i = 0; i < Program.Constants.QuantFloor*3; i++)
             {
                 if (Program.Constants.TaxaMutacao > Utilities.rnd.NextDouble())
-                    if (i % 3 == 0)
-                        filho.gene[i] = Utilities.rnd.Next(4).ToString(); //Escolha de armas e escudos vai até 3
-                    else if (i % 3 == 1)
-                        filho.gene[i] = Utilities.rnd.Next(Utilities.teto((int)(i/3) * int.Parse(filho.gene[i]), 100)).ToString(); //Quantidade de pots no gene vai crescer conforme passa os andares e também depedendo da quantidade atual do gene,com um maximo de 100
-                    else
-                        filho.gene[i] = Utilities.rnd.Next(Utilities.teto((int)(i / 3)* int.Parse(filho.gene[i]), 100)).ToString(); //Mesma lógica pros pingentes
-
+                    mutarGene(ref filho.gene, i);
             }
+        }
+
+        // Limite de pots/pendants de um andar: cresce com a profundidade (mesma regra da populacao inicial).
+        static int LimiteConsumivel(int gene)
+        {
+            return Utilities.teto((gene / 3) * (gene % 3 == 1 ? 7 : 4), 100);
+        }
+
+        void mutarGene(ref string[] gene, int i)
+        {
+            if (i % 3 == 0)
+            {
+                gene[i] = Utilities.rnd.Next(Program.Constants.QuantOptions).ToString(); //Escolha de armas e escudos vai ate 3
+                return;
+            }
+
+            // O limite nao pode depender do valor atual: se o gene vale 0, rnd.Next(0) o deixaria travado em 0 para sempre.
+            int limite = LimiteConsumivel(i);
+            int atual = int.Parse(gene[i]);
+            int novo;
+            if (Program.Constants.TaxaMutacaoSalto > Utilities.rnd.NextDouble())
+                novo = Utilities.rnd.Next(limite + 1); //salto: explora o intervalo todo do andar
+            else
+            {
+                int passo = Math.Max(1, limite / 10);
+                novo = atual + Utilities.rnd.Next(-passo, passo + 1); //passo local: ajuste fino
+            }
+            gene[i] = Utilities.clamp(novo, 0, limite).ToString();
         }
 
         public void sobrevivem(ref Populacao[] populacao, Populacao[] filho, Output saida, int geracao, ref List<int> fitness)
@@ -174,29 +267,52 @@ namespace SuperRPG__CSharp_
                  Console.WriteLine(pop[i].escolhas + " " + pop[i].fitness + " " + pop[i].vitorias);
              }*/
             saida.outputs(fitness);
-            populacao[fitness.IndexOf(saida.maior)].fitness.ForEach(i => Console.Write("\t{0}", i));
+            int idxBest = fitness.IndexOf(fitness.Max());
+            populacao[idxBest].fitness.ForEach(i => Console.Write("\t{0}", i));
             //Console.Write("    \t" + populacao[fitnessOfAll.IndexOf(fitnessOfAll.Max())].escolhas);
+            int floorsCleared = populacao[idxBest].fitness[2] / 3000; // 3 monstros * 1000 cada
+            Console.Write($"\tAndar:{floorsCleared}");
         }
 
-        public void catastrofe(ref Populacao[] populacao, Game floor, ref List<int> fitnessOfAll)
+        public void catastrofe(ref Populacao[] populacao, ref List<int> fitnessOfAll)
         {
-            int chance;
-            Populacao[] novosMembros = new Populacao[(int)(Program.Constants.TamanhoPopulacao * Program.Constants.PotencialCatastrofe)];
-            for (int i = 0; i < novosMembros.Length; i++)
-            {
-                novosMembros[i] = new Populacao();
-            }
-            avaliacao(ref novosMembros, floor);
-            for (int i = 0; i < novosMembros.Length; i++)
-            {
-                do
-                {
-                    chance = Utilities.rnd.Next(Program.Constants.TamanhoPopulacao);
-                } while (chance == fitnessOfAll.IndexOf(fitnessOfAll.Max()));
-                populacao[chance] = novosMembros[i];
-                fitnessOfAll[chance] = novosMembros[i].fitnessSum;
+            // Catastrofe = chacoalhar a busca, nao recomecar do zero: preserva a elite e substitui
+            // apenas os piores por variantes mutadas da elite (mais alguns imigrantes aleatorios).
+            List<int> piores = Utilities.ordenarListIndex(fitnessOfAll)[1].ConvertAll(x => int.Parse(x));
+            int quantElite = Math.Max(1, (int)(populacao.Length * Program.Constants.PercentualElite));
+            int quantSubstituir = Math.Min((int)(populacao.Length * Program.Constants.PercentualCatastrofe),
+                                           populacao.Length - quantElite);
+            if (quantSubstituir <= 0)
+                return;
 
+            int quantImigrantes = (int)(quantSubstituir * Program.Constants.PercentualImigrantes);
+            Populacao[] novosMembros = new Populacao[quantSubstituir];
+            for (int i = 0; i < quantSubstituir; i++)
+            {
+                if (i < quantImigrantes)
+                    novosMembros[i] = new Populacao();
+                else
+                {
+                    int elite = populacao.Length - 1 - Utilities.rnd.Next(quantElite); // fim da lista = melhores
+                    novosMembros[i] = variar(populacao[piores[elite]]);
+                }
             }
+
+            avaliacao(ref novosMembros);
+
+            for (int i = 0; i < quantSubstituir; i++)
+            {
+                populacao[piores[i]] = novosMembros[i];
+                fitnessOfAll[piores[i]] = novosMembros[i].fitnessSum;
+            }
+        }
+
+        Populacao variar(Populacao pai)
+        {
+            Populacao variante = new Populacao(pai.escolhas ?? string.Empty);
+            for (int i = 0; i < Program.Constants.MutacoesCatastrofe; i++)
+                mutarGene(ref variante.gene, Utilities.rnd.Next(Program.Constants.QuantFloor * 3));
+            return variante;
         }
     }
 }

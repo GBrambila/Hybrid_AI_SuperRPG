@@ -53,11 +53,13 @@ namespace SuperRPG__CSharp_
             
         }
 
-        public static int chao(int a, int b,int chao=0)
+        public static int chao(int a, int b, int teto = int.MaxValue)
         {
             int min = a - b;
             if (min < 0)
                 min = 0;
+            if (min > teto)
+                min = teto;
             return min;
         }
 
@@ -66,6 +68,15 @@ namespace SuperRPG__CSharp_
             if (value > max)
                 return max;
             return value;
+        }
+
+        public static int clamp(int valor, int min, int max)
+        {
+            if (valor < min)
+                return min;
+            if (valor > max)
+                return max;
+            return valor;
         }
         public static string inverterString(string str)
         {
